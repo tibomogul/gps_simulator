@@ -877,6 +877,62 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .j-num{color:#6cc6ff}
   .j-bool{color:#ff9d5c}
 
+  /* buffered / replayed packets (flushed after a signal dropout) */
+  .tx.buffered{border-left-color:#6cc6ff;opacity:.92}
+  .tx.buffered .txhdr{color:#6cc6ff}
+  .tx-flush{margin:4px 0 11px;padding:5px 9px;border-radius:6px;font-size:9.5px;
+    letter-spacing:.12em;color:#0c0f12;background:#6cc6ff;font-weight:700;
+    animation:txin .26s ease both}
+  .con-sub-r{display:flex;gap:10px;align-items:center}
+  .buf{color:#0c0f12;background:var(--danger);padding:1px 6px;border-radius:4px;
+    letter-spacing:.06em;animation:pulse 1.1s ease-in-out infinite}
+  .buf b{color:#0c0f12;font-weight:700}
+  .con-stat.lost{color:#0c0f12;background:var(--danger);border-color:var(--danger);
+    box-shadow:0 0 11px rgba(255,77,77,.5);animation:pulse 1.1s ease-in-out infinite}
+
+  /* ---------- fault injection controls (in header) ---------- */
+  .faults{margin-top:13px;padding-top:12px;border-top:1px dashed var(--line);
+    display:flex;flex-direction:column;gap:8px}
+  .faults-hd{font-size:9px;letter-spacing:.22em;color:var(--ink-dim);font-weight:700}
+  .sw{display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;
+    cursor:pointer;font-family:'Chakra Petch',sans-serif;color:var(--ink-dim);
+    -webkit-tap-highlight-color:transparent}
+  .sw-track{position:relative;width:38px;height:20px;flex:none;border-radius:11px;
+    background:var(--panel-2);border:1px solid var(--line);transition:all .18s ease}
+  .sw-knob{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;
+    background:var(--ink-dim);transition:all .18s cubic-bezier(.3,.8,.3,1.2)}
+  .sw-lab{font-size:11px;letter-spacing:.04em;transition:color .18s ease}
+  .sw[aria-checked="true"] .sw-knob{left:20px;background:#0c0f12}
+  .sw[aria-checked="true"] .sw-lab{color:var(--ink);font-weight:600}
+  .sw.danger[aria-checked="true"] .sw-track{background:var(--danger);border-color:var(--danger);
+    box-shadow:0 0 12px rgba(255,77,77,.45)}
+  .sw.amber[aria-checked="true"] .sw-track{background:var(--amber);border-color:var(--amber);
+    box-shadow:0 0 12px rgba(255,138,30,.45)}
+  .sw:focus-visible{outline:1px solid var(--amber);outline-offset:3px;border-radius:4px}
+
+  /* ---------- fault alert banner (top-center HUD) ---------- */
+  #alerts{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:20;
+    display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+  .alert{display:none;align-items:center;gap:10px;padding:8px 16px;border-radius:10px;
+    font-size:11.5px;letter-spacing:.06em;color:var(--ink);
+    background:var(--glass);backdrop-filter:blur(10px);box-shadow:var(--shadow)}
+  .alert.show{display:flex;animation:alertIn .3s cubic-bezier(.2,.8,.2,1) both}
+  .alert b{font-family:'Share Tech Mono',monospace;letter-spacing:.08em}
+  .alert.danger{border:1px solid var(--danger);color:#ffd9d9}
+  .alert.danger .al-ico{color:var(--danger)}
+  .alert.amber{border:1px solid var(--amber);color:#ffe6c9}
+  .alert.amber .al-ico{color:var(--amber)}
+  .al-ico{font-size:15px;animation:blink 1s steps(1) infinite}
+  @keyframes alertIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1}}
+  @keyframes blink{0%,49%{opacity:1}50%,100%{opacity:.25}}
+
+  /* red screen-edge vignette while the 4G link is down */
+  #dropoutFx{position:absolute;inset:0;z-index:6;pointer-events:none;opacity:0;
+    transition:opacity .35s ease;
+    box-shadow:inset 0 0 140px 18px rgba(255,40,40,.45)}
+  #dropoutFx.on{opacity:1;animation:fxBreathe 1.6s ease-in-out infinite}
+  @keyframes fxBreathe{0%,100%{opacity:.55}50%{opacity:1}}
+
   /* ---------- key hints (bottom-center) ---------- */
   #hints{left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:8px;
     z-index:10;pointer-events:none}
@@ -921,6 +977,19 @@ svg.leaflet-image-layer.leaflet-interactive path {
 
 <div id="map"></div>
 <div class="overlay-fx"></div>
+<div id="dropoutFx"></div>
+
+<!-- ===== FAULT ALERT BANNER (top-center HUD) ===== -->
+<div id="alerts">
+  <div class="alert danger" id="alDropout">
+    <span class="al-ico">⚠</span>
+    <span><b>4G SIGNAL LOST</b> · LIVE LINK DOWN · BUFFERING TELEMETRY <b id="alBuf">0</b></span>
+  </div>
+  <div class="alert amber" id="alJitter">
+    <span class="al-ico">✷</span>
+    <span><b>GPS MULTIPATH</b> · DEGRADED FIX · EST. ±<b id="alErr">0</b>m</span>
+  </div>
+</div>
 
 <!-- ===== HEADER ===== -->
 <div id="header" class="panel">
@@ -931,6 +1000,18 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <div class="unit">
       <span class="badge">UNIT&nbsp;WM-04</span>
       <span>WASTE&nbsp;COLLECTION&nbsp;//&nbsp;BNE</span>
+    </div>
+
+    <div class="faults">
+      <div class="faults-hd">▲&nbsp;FAULT&nbsp;INJECTION</div>
+      <button class="sw danger" id="swDropout" role="switch" aria-checked="false">
+        <span class="sw-track"><span class="sw-knob"></span></span>
+        <span class="sw-lab">4G Signal Dropout</span>
+      </button>
+      <button class="sw amber" id="swJitter" role="switch" aria-checked="false">
+        <span class="sw-track"><span class="sw-knob"></span></span>
+        <span class="sw-lab">GPS Multipath Jitter</span>
+      </button>
     </div>
   </div>
 </div>
@@ -1005,7 +1086,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
     </div>
     <div class="con-sub">
       <span>BLACK-BOX&nbsp;TX&nbsp;·&nbsp;2&nbsp;Hz</span>
-      <span>PKT&nbsp;<b id="pingCount">0</b></span>
+      <span class="con-sub-r">
+        <span class="buf" id="bufBadge" hidden>BUF&nbsp;<b id="bufCount">0</b></span>
+        <span>PKT&nbsp;<b id="pingCount">0</b></span>
+      </span>
     </div>
     <div class="con-log" id="conLog">
       <div class="con-empty">// awaiting motion — stream idle…</div>
@@ -1100,6 +1184,12 @@ const truckIcon = L.divIcon({
 });
 const truck = L.marker(START, { icon: truckIcon, interactive: false, keyboard: false }).addTo(map);
 
+/* GPS accuracy / HDOP ring — tight when healthy, blooms under multipath jitter */
+const accCircle = L.circle(START, {
+  radius: 4, color: '#bdf25a', weight: 1, opacity: .45,
+  fillColor: '#bdf25a', fillOpacity: .07, interactive: false
+}).addTo(map);
+
 /* grab rotor element once it's in the DOM */
 let rotorEl = null;
 function rotor(){ return rotorEl || (rotorEl = document.getElementById('truckRotor')); }
@@ -1128,6 +1218,31 @@ const P = {
 
 const EARTH = 6378137; // m
 const D2R = Math.PI/180, R2D = 180/Math.PI;
+
+/* ============================================================
+   HARDWARE FAULT SIMULATION
+   Defensive-engineering demo: model two real field failures and
+   prove the client degrades gracefully instead of corrupting data.
+   ============================================================ */
+const faults = { dropout: false, jitter: false };
+
+/* GPS multipath: a mean-reverting (Ornstein–Uhlenbeck) noise process on
+   the *reported* fix — true integrated position stays clean, only the
+   measured lat/lng wanders, exactly like urban-canyon / canopy multipath. */
+const JIT = { n: 0, e: 0, k: 1.6, amp: 16, lim: 34 }; // metres; σ/axis ≈ amp/√(2k) ≈ 9 m
+
+/* The reported GPS fix (true position + jitter). Telemetry & marker use this;
+   the chase camera tracks the *true* position so jitter shows as marker dance. */
+const REP = { lat: START[0], lng: START[1], err: 0 };
+
+/* Standard-normal sample via Box–Muller (controlled variance noise source). */
+function gauss(){
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 /* ---- input ---- */
 const keys = { up:false, down:false, left:false, right:false };
@@ -1220,12 +1335,38 @@ function step(dt){
   let diff = V.heading - V.dispHeading;
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));  // wrap to [-π,π]
   V.dispHeading += diff * Math.min(1, P.rotLerp * dt);
+
+  /* --- GPS multipath jitter: evolve the noise offset on the reported fix ---
+     Ornstein–Uhlenbeck mean-reverting walk; the √dt on the noise term keeps the
+     variance correct and frame-rate independent. */
+  if (faults.jitter){
+    const sdt = Math.sqrt(dt);
+    JIT.n = clamp(JIT.n - JIT.k * JIT.n * dt + gauss() * JIT.amp * sdt, -JIT.lim, JIT.lim);
+    JIT.e = clamp(JIT.e - JIT.k * JIT.e * dt + gauss() * JIT.amp * sdt, -JIT.lim, JIT.lim);
+  } else {
+    const decay = Math.max(0, 1 - 6 * dt);   // relax smoothly back to a clean fix
+    JIT.n *= decay; JIT.e *= decay;
+  }
+
+  /* reported fix = true position + jitter (metres → degrees) */
+  REP.lat = V.lat + (JIT.n / EARTH) * R2D;
+  REP.lng = V.lng + (JIT.e / (EARTH * Math.cos(V.lat * D2R))) * R2D;
+  REP.err = Math.hypot(JIT.n, JIT.e);
 }
 
 function render(dt){
-  const ll = [V.lat, V.lng];
-  truck.setLatLng(ll);
-  map.panTo(ll, { animate:false });                  // chase camera
+  // marker + accuracy ring follow the *reported* GPS fix (jitter shows here)
+  const fix = [REP.lat, REP.lng];
+  truck.setLatLng(fix);
+  accCircle.setLatLng(fix);
+  accCircle.setRadius(4 + REP.err);
+  accCircle.setStyle(faults.jitter
+    ? { color:'#ff8a1e', fillColor:'#ff8a1e', opacity:.6, fillOpacity:.10 }
+    : { color:'#bdf25a', fillColor:'#bdf25a', opacity:.45, fillOpacity:.07 });
+  if (faults.jitter) alErr.textContent = Math.round(REP.err);
+
+  // chase camera tracks TRUE position — and freezes entirely on 4G dropout
+  if (!faults.dropout) map.panTo([V.lat, V.lng], { animate:false });
 
   // rotate icon to true direction of travel
   const r = rotor();
@@ -1260,9 +1401,9 @@ function render(dt){
   const hstr = String(hdgInt).padStart(3,'0') + '°';
   ui.hdgText.textContent = hstr;
 
-  /* ---- telemetry strip ---- */
-  ui.tLat.textContent = V.lat.toFixed(6) + '°';
-  ui.tLng.textContent = V.lng.toFixed(6) + '°';
+  /* ---- telemetry strip (reports the measured fix) ---- */
+  ui.tLat.textContent = REP.lat.toFixed(6) + '°';
+  ui.tLng.textContent = REP.lng.toFixed(6) + '°';
   ui.tBrg.textContent = hstr;
   ui.tSpd.textContent = V.speed.toFixed(1) + ' m/s';
   ui.tOdo.textContent = (odometer/1000).toFixed(2) + ' km';
@@ -1303,8 +1444,8 @@ function buildPing(){
     timestamp: new Date().toISOString(),                       // ISO-8601 UTC (…Z)
     device_id: DEVICE_ID,
     gps: {
-      lat: +V.lat.toFixed(6),
-      lng: +V.lng.toFixed(6)
+      lat: +REP.lat.toFixed(6),
+      lng: +REP.lng.toFixed(6)
     },
     metrics: {
       speed_kmh:   +(Math.abs(V.speed) * 3.6).toFixed(1),
@@ -1314,9 +1455,13 @@ function buildPing(){
   };
 }
 
-/* Lightweight JSON syntax highlighter (keys / strings / numbers / bools). */
-function colorize(obj){
-  return JSON.stringify(obj, null, 2)
+/* Buffer of raw JSON telemetry strings captured while the 4G link is down. */
+const txBuffer = [];
+
+/* Lightweight JSON syntax highlighter — operates directly on a JSON string,
+   so it highlights both live payloads and replayed buffered strings. */
+function highlight(jsonStr){
+  return jsonStr
     .replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
     .replace(
       /("(?:\\.|[^\\"])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
@@ -1329,31 +1474,69 @@ function colorize(obj){
       });
 }
 
-function emitPing(){
-  const ping   = buildPing();
-  const moving = ping.status === 'MOVING';
-
-  pingCount++;
-  pingCountEl.textContent = pingCount;
-  streamStat.textContent  = ping.status;
-  streamStat.classList.toggle('moving', moving);
-
-  // remove the placeholder on first real ping
+/* Append one packet row to the live console. */
+function renderRow(pkt, ts, moving, payload, buffered){
   const empty = conLog.querySelector('.con-empty');
   if (empty) empty.remove();
 
-  const t   = ping.timestamp.slice(11, 23);   // HH:MM:SS.mmm
   const row = document.createElement('div');
-  row.className = 'tx ' + (moving ? 'moving' : 'idle');
+  row.className = 'tx ' + (moving ? 'moving' : 'idle') + (buffered ? ' buffered' : '');
   row.innerHTML =
-    `<div class="txhdr">▸ TX ${t}Z · PKT #${String(pingCount).padStart(5,'0')}</div>` +
-    `<pre class="txbody">${colorize(ping)}</pre>`;
+    `<div class="txhdr">${buffered ? '⟲' : '▸'} TX ${ts}Z · PKT #${String(pkt).padStart(5,'0')}` +
+    `${buffered ? ' · REPLAYED' : ''}</div>` +
+    `<pre class="txbody">${highlight(payload)}</pre>`;
 
-  // only auto-follow if the operator is already at the tail of the log
   const atBottom = conLog.scrollHeight - conLog.scrollTop - conLog.clientHeight < 32;
   conLog.appendChild(row);
   while (conLog.childElementCount > MAX_ROWS) conLog.removeChild(conLog.firstElementChild);
   if (atBottom) conLog.scrollTop = conLog.scrollHeight;
+}
+
+function updateBufferUI(){
+  const n = txBuffer.length;
+  bufBadge.hidden = n === 0;
+  bufCount.textContent = n;
+  alBuf.textContent = n;
+}
+
+function emitPing(){
+  const ping    = buildPing();
+  const moving  = ping.status === 'MOVING';
+  const ts      = ping.timestamp.slice(11, 23);     // HH:MM:SS.mmm
+  const payload = JSON.stringify(ping, null, 2);     // the raw black-box string
+
+  pingCount++;
+  pingCountEl.textContent = pingCount;
+
+  // 4G DROPOUT: link is down — DON'T transmit. Buffer the JSON string locally.
+  if (faults.dropout){
+    txBuffer.push({ pkt: pingCount, ts, moving, payload });
+    streamStat.textContent = 'NO SIGNAL';
+    streamStat.className = 'con-stat lost';
+    updateBufferUI();
+    return;
+  }
+
+  streamStat.textContent = ping.status;
+  streamStat.className = 'con-stat' + (moving ? ' moving' : '');
+  renderRow(pingCount, ts, moving, payload, false);
+}
+
+/* Link restored: flush every buffered packet to the stream in one batch. */
+function flushBuffer(){
+  if (!txBuffer.length){ updateBufferUI(); return; }
+
+  const divider = document.createElement('div');
+  divider.className = 'tx-flush';
+  divider.textContent = `◀◀ LINK RESTORED — FLUSHING ${txBuffer.length} BUFFERED PACKET(S)`;
+  const empty = conLog.querySelector('.con-empty');
+  if (empty) empty.remove();
+  conLog.appendChild(divider);
+
+  for (const e of txBuffer) renderRow(e.pkt, e.ts, e.moving, e.payload, true);
+  txBuffer.length = 0;                 // clear the buffer in place
+  updateBufferUI();
+  conLog.scrollTop = conLog.scrollHeight;
 }
 
 /* Transmit loop: 2 Hz when moving, throttled IDLE heartbeat when parked. */
@@ -1366,6 +1549,33 @@ setInterval(() => {
     emitPing();                       // IDLE heartbeat ~every 2 s
   }
 }, TX_INTERVAL);
+
+/* ============================================================
+   FAULT-INJECTION CONTROL WIRING
+   ============================================================ */
+const bufBadge  = el('bufBadge'),  bufCount = el('bufCount');
+const alBuf     = el('alBuf'),      alErr    = el('alErr');
+const alDropout = el('alDropout'),  alJitter = el('alJitter');
+const dropoutFx = el('dropoutFx');
+
+function toggleFault(name, btn){
+  const on = btn.getAttribute('aria-checked') !== 'true';
+  faults[name] = on;
+  btn.setAttribute('aria-checked', String(on));
+  return on;
+}
+
+el('swDropout').addEventListener('click', e => {
+  const on = toggleFault('dropout', e.currentTarget);
+  alDropout.classList.toggle('show', on);
+  dropoutFx.classList.toggle('on', on);
+  if (!on) flushBuffer();              // link restored → flush the buffer at once
+});
+
+el('swJitter').addEventListener('click', e => {
+  const on = toggleFault('jitter', e.currentTarget);
+  alJitter.classList.toggle('show', on);
+});
 
 emitPing();                           // seed an initial IDLE ping at boot
 
